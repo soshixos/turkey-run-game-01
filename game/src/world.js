@@ -6,7 +6,12 @@
 import {
   BASE_SPEED,
   CANVAS_WIDTH,
+  COMBO_MAX,
   CORN_POINTS,
+  DASH_COOLDOWN_SECONDS,
+  DASH_FARMER_PUSH,
+  DASH_SECONDS,
+  DASH_SPEED_MULT,
   EARLY_GAP_BONUS,
   FARMER_CATCH_GAP,
   FARMER_CORN_PUSH,
@@ -20,13 +25,20 @@ import {
   GROUND_Y,
   HAZARD_MAX_GAP,
   HAZARD_MIN_GAP,
+  HIDE_FARMER_PUSH,
   HIT_STUN_SECONDS,
   JUMP_SPEED,
   KNIFE_FALL_SPEED,
   KNIFE_WARN_SECONDS,
+  LUNGE_CLOSE_PER_SECOND,
+  LUNGE_COOLDOWN_SECONDS,
+  LUNGE_MIN_GAP,
+  LUNGE_SECONDS,
+  LUNGE_WINDUP_SECONDS,
   MAX_LIVES,
   MAX_SPEED,
   METRES_PER_PIXEL,
+  PIE_POINTS,
   SLIDE_SECONDS,
   SPEED_RAMP,
   START_LIVES,
@@ -35,7 +47,34 @@ import {
   TURKEY_X,
   WIN_DISTANCE_M,
 } from './config.js';
-import { chance, makeRng, pickFrom, range } from './random.js';
+import { chance, makeRng, range } from './random.js';
+import { pickHazardKind, stageForDistance } from './stages.js';
+
+function loadBest(key) {
+  try {
+    const value = Number(window.localStorage.getItem(key) || '0');
+    return Number.isFinite(value) ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function recordBest(world) {
+  const metres = distanceMetres(world);
+  try {
+    if (metres > world.bestDistance) {
+      window.localStorage.setItem('turkeyRunBestDistance', String(metres));
+      world.bestDistance = metres;
+    }
+    const score = Math.floor(world.score);
+    if (score > world.bestScore) {
+      window.localStorage.setItem('turkeyRunBestScore', String(score));
+      world.bestScore = score;
+    }
+  } catch {
+    // Storage unavailable (private mode, file quirks): bests just don't persist.
+  }
+}
 
 export function createWorld(seed) {
   return {
@@ -55,6 +94,16 @@ export function createWorld(seed) {
     slideTimer: 0,
     stunTimer: 0,
     flashTimer: 0,
+    combo: 0,
+    dashTimer: 0,
+    dashCooldown: 0,
+    lungePhase: 'idle',
+    lungeTimer: 0,
+    lungeCooldown: 0,
+    stageIndex: 0,
+    stageBannerTimer: 0,
+    bestDistance: loadBest('turkeyRunBestDistance'),
+    bestScore: loadBest('turkeyRunBestScore'),
     runPhase: 0,
     dust: [],
     popups: [],
@@ -92,12 +141,14 @@ function boxesOverlap(a, b) {
 
 export function spawnHazard(world, x, forceKind) {
   const kind =
-    forceKind || pickFrom(world.rng, ['oven', 'oven', 'knife', 'fence', 'bale', 'bale']);
+    forceKind || pickHazardKind(world.rng, distanceMetres(world));
   const base = { kind, x, passed: false, hit: false };
   if (kind === 'oven') return { ...base, y: GROUND_Y - 86, w: 88, h: 86 };
   if (kind === 'bale') return { ...base, y: GROUND_Y - 78, w: 72, h: 78 };
+  if (kind === 'haystack') return { ...base, y: GROUND_Y - 112, w: 92, h: 112 };
   if (kind === 'fence') return { ...base, y: GROUND_Y - 118, w: 46, h: 118 };
   // Knife: falls from the sky after a short warning; y starts above view.
+  // It falls faster in later stages — the kitchen really does rain knives.
   return {
     ...base,
     y: -90,
@@ -107,12 +158,16 @@ export function spawnHazard(world, x, forceKind) {
     falling: false,
     landed: false,
     groundY: GROUND_Y - 96,
+    fallSpeed: KNIFE_FALL_SPEED * stageForDistance(distanceMetres(world)).knifeFallMult,
   };
 }
 
 export function spawnPickup(world, x, kind) {
   if (kind === 'feather') {
     return { kind, x, y: GROUND_Y - 190, w: 44, h: 44, bob: 0 };
+  }
+  if (kind === 'pie') {
+    return { kind, x, y: GROUND_Y - 120, w: 46, h: 40, bob: 0 };
   }
   return { kind: 'corn', x, y: GROUND_Y - 120, w: 40, h: 44, bob: 0 };
 }
@@ -142,7 +197,11 @@ function maybeSpawn(world) {
       p.y = low ? GROUND_Y - 70 : GROUND_Y - 190;
     }
   } else {
-    world.pickups.push(spawnPickup(world, world.nextSpawnX, 'feather'));
+    // Rare bonus: a golden feather (+1 life), or in the kitchen a slice
+    // of pumpkin pie (+50) — the chef's own dessert, stolen mid-escape.
+    const stage = stageForDistance(distanceMetres(world));
+    const kind = stage.index >= 2 && chance(world.rng, 0.5) ? 'pie' : 'feather';
+    world.pickups.push(spawnPickup(world, world.nextSpawnX, kind));
   }
   const density = Math.min(1, distanceMetres(world) / WIN_DISTANCE_M);
   // Early on the gaps are roomier (about 1.5 s between hazards at start
@@ -179,6 +238,18 @@ export function slideTurkey(world) {
   return true;
 }
 
+// Dash: a short burst of speed that shoves the farmer back. Costs nothing
+// but a cooldown, so the choice is when — a lunge, a knife rain, or a
+// long empty stretch where the metres matter more than the gap.
+export function dashTurkey(world) {
+  if (world.mode !== 'playing' || world.dashCooldown > 0) return false;
+  world.dashTimer = DASH_SECONDS;
+  world.dashCooldown = DASH_COOLDOWN_SECONDS;
+  world.farmerGap = Math.min(420, world.farmerGap + DASH_FARMER_PUSH);
+  world.events.push('dash');
+  return true;
+}
+
 function addPopup(world, x, y, text, color) {
   world.popups.push({ x, y, text, color, life: 1 });
 }
@@ -187,6 +258,7 @@ function hitTurkey(world, hazard) {
   if (world.stunTimer > 0 || hazard.hit) return;
   hazard.hit = true;
   world.lives -= 1;
+  world.combo = 0;
   world.farmerGap -= FARMER_HIT_CLOSE;
   world.stunTimer = HIT_STUN_SECONDS;
   world.flashTimer = 0.35;
@@ -202,11 +274,26 @@ function hitTurkey(world, hazard) {
 function collectPickup(world, pickup) {
   pickup.taken = true;
   if (pickup.kind === 'corn') {
+    // Corn chains into a combo: each kernel without a hit in between is
+    // worth more, up to x5 — the reason to risk a tight line of corn.
+    world.combo = Math.min(COMBO_MAX, world.combo + 1);
+    const points = CORN_POINTS * world.combo;
     world.corn += 1;
-    world.score += CORN_POINTS;
+    world.score += points;
     world.farmerGap = Math.min(420, world.farmerGap + FARMER_CORN_PUSH);
     world.events.push('corn');
-    addPopup(world, pickup.x, pickup.y - 14, '+10', '#ffd23e');
+    addPopup(
+      world,
+      pickup.x,
+      pickup.y - 14,
+      world.combo > 1 ? `+${points}  x${world.combo}` : `+${points}`,
+      '#ffd23e',
+    );
+  } else if (pickup.kind === 'pie') {
+    world.score += PIE_POINTS;
+    world.farmerGap = Math.min(420, world.farmerGap + FARMER_CORN_PUSH);
+    world.events.push('pie');
+    addPopup(world, pickup.x, pickup.y - 14, `+${PIE_POINTS} PIE!`, '#ff9d2e');
   } else {
     world.lives = Math.min(MAX_LIVES, world.lives + 1);
     world.score += FEATHER_POINTS;
@@ -230,10 +317,19 @@ export function updateWorld(world, dt) {
     MAX_SPEED,
     BASE_SPEED + distanceMetres(world) * SPEED_RAMP,
   );
-  const move = world.speed * dt;
+  // A dash is a burst on top of the run speed, not a new base speed.
+  const move = world.speed * dt * (world.dashTimer > 0 ? DASH_SPEED_MULT : 1);
   world.distancePx += move;
   world.score += move * 0.06;
   world.runPhase += dt * (6 + world.speed / 90);
+
+  // New stage? The banner announces it and the world gets harder.
+  const stage = stageForDistance(distanceMetres(world));
+  if (stage.index !== world.stageIndex) {
+    world.stageIndex = stage.index;
+    world.stageBannerTimer = 2.2;
+    world.events.push('stage');
+  }
 
   // Turkey vertical physics.
   if (!world.onGround) {
@@ -259,6 +355,9 @@ export function updateWorld(world, dt) {
   if (world.slideTimer > 0) world.slideTimer -= dt;
   if (world.stunTimer > 0) world.stunTimer -= dt;
   if (world.flashTimer > 0) world.flashTimer -= dt;
+  if (world.dashTimer > 0) world.dashTimer -= dt;
+  if (world.dashCooldown > 0) world.dashCooldown -= dt;
+  if (world.stageBannerTimer > 0) world.stageBannerTimer -= dt;
 
   // The farmer never stops: he drifts closer unless corn pushes him back.
   world.farmerGap -= FARMER_DRIFT_PER_SECOND * dt;
@@ -267,6 +366,40 @@ export function updateWorld(world, dt) {
     world.message = 'THE FARMER GOT YOU';
     world.events.push('caught');
     return;
+  }
+
+  // Cornered: when he gets close the farmer winds up and lunges. The
+  // windup is the tell — dash away or grab corn before he springs.
+  if (world.lungeCooldown > 0) world.lungeCooldown -= dt;
+  if (world.lungePhase === 'idle') {
+    if (
+      world.farmerGap < LUNGE_MIN_GAP + 40 &&
+      world.farmerGap > FARMER_CATCH_GAP + 12 &&
+      world.lungeCooldown <= 0
+    ) {
+      world.lungePhase = 'windup';
+      world.lungeTimer = LUNGE_WINDUP_SECONDS;
+      world.events.push('lunge-warn');
+    }
+  } else if (world.lungePhase === 'windup') {
+    world.lungeTimer -= dt;
+    if (world.lungeTimer <= 0) {
+      world.lungePhase = 'lunging';
+      world.lungeTimer = LUNGE_SECONDS;
+    }
+  } else {
+    world.lungeTimer -= dt;
+    world.farmerGap -= LUNGE_CLOSE_PER_SECOND * dt;
+    if (world.lungeTimer <= 0) {
+      world.lungePhase = 'idle';
+      world.lungeCooldown = LUNGE_COOLDOWN_SECONDS;
+    }
+    if (world.farmerGap <= FARMER_CATCH_GAP) {
+      world.mode = 'caught';
+      world.message = 'THE FARMER GOT YOU';
+      world.events.push('caught');
+      return;
+    }
   }
 
   // Spawn ahead, scroll everything left.
@@ -279,7 +412,7 @@ export function updateWorld(world, dt) {
         h.warn -= dt;
         if (h.warn <= 0) h.falling = true;
       } else if (!h.landed) {
-        h.y += KNIFE_FALL_SPEED * dt;
+        h.y += (h.fallSpeed || KNIFE_FALL_SPEED) * dt;
         if (h.y >= h.groundY) {
           h.y = h.groundY;
           h.landed = true;
@@ -327,6 +460,21 @@ export function updateWorld(world, dt) {
       // A fence is only safe while sliding low under its rails.
       if (world.slideTimer > 0) continue;
       if (boxesOverlap(box, { x: h.x, y: h.y, w: h.w, h: 46 })) hitTurkey(world, h);
+      continue;
+    }
+    if (h.kind === 'haystack') {
+      // A haystack is a choice, not just a wall: slide into it and Tom
+      // hides — the farmer loses the trail and falls back. Run into it
+      // standing up and it hurts like a bale.
+      if (!boxesOverlap(box, h)) continue;
+      if (world.slideTimer > 0) {
+        h.hit = true;
+        world.farmerGap = Math.min(420, world.farmerGap + HIDE_FARMER_PUSH);
+        world.events.push('hide');
+        addPopup(world, TURKEY_X + 40, world.turkeyY - 10, 'HIDDEN!', '#7ed957');
+      } else {
+        hitTurkey(world, h);
+      }
       continue;
     }
     if (boxesOverlap(box, h)) hitTurkey(world, h);

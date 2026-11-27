@@ -9,7 +9,9 @@ import { renderWorld } from './render.js';
 import { applyShot } from './shots.js';
 import {
   createWorld,
+  dashTurkey,
   jumpTurkey,
+  recordBest,
   slideTurkey,
   startRun,
   updateWorld,
@@ -58,6 +60,23 @@ function playEventSound(event) {
   }
   if (event === 'hit') beep(110, 0.3, 'sawtooth');
   if (event === 'knife-land') beep(220, 0.08, 'square');
+  if (event === 'dash') {
+    beep(520, 0.08, 'square');
+    beep(780, 0.1, 'square', 0.05);
+  }
+  if (event === 'hide') {
+    beep(740, 0.08, 'sine');
+    beep(988, 0.12, 'sine', 0.07);
+  }
+  if (event === 'pie') {
+    beep(784, 0.09, 'sine');
+    beep(1047, 0.12, 'sine', 0.07);
+  }
+  if (event === 'stage') {
+    beep(659, 0.12, 'square');
+    beep(880, 0.16, 'square', 0.1);
+  }
+  if (event === 'lunge-warn') beep(196, 0.15, 'sawtooth');
   if (event === 'caught') {
     beep(392, 0.2, 'triangle');
     beep(311, 0.2, 'triangle', 0.18);
@@ -98,6 +117,9 @@ function handleAction(action) {
     if (action === 'slide') {
       slideTurkey(world);
     }
+    if (action === 'dash') {
+      dashTurkey(world);
+    }
     return;
   }
   // Mouse click.
@@ -123,6 +145,10 @@ function handleAction(action) {
     world.muted = !world.muted;
     return;
   }
+  if (button === 'dash' && world.mode === 'playing') {
+    dashTurkey(world);
+    return;
+  }
   if (world.mode === 'title') {
     startRun(world);
     return;
@@ -140,10 +166,20 @@ const shot = params.get('shot');
 if (shot) applyShot(world, shot, seed);
 
 let last = performance.now();
+let lastMode = world.mode;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   updateWorld(world, dt);
+  // A run just ended: bank the best distance and score before the end
+  // screen paints them.
+  if (
+    (world.mode === 'caught' || world.mode === 'escaped') &&
+    lastMode === 'playing'
+  ) {
+    recordBest(world);
+  }
+  lastMode = world.mode;
   for (const event of world.events.splice(0)) playEventSound(event);
   renderWorld(ctx, world, input);
   requestAnimationFrame(frame);

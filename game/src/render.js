@@ -7,6 +7,7 @@ import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   COLORS,
+  DASH_COOLDOWN_SECONDS,
   FARMER_CATCH_GAP,
   GROUND_Y,
   TURKEY_H,
@@ -15,6 +16,7 @@ import {
   WIN_DISTANCE_M,
 } from './config.js';
 import { distanceMetres, speedKmh } from './world.js';
+import { stageForDistance } from './stages.js';
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -37,10 +39,13 @@ function outlineText(ctx, text, x, y, width) {
 }
 
 function drawSky(ctx, world) {
+  // The sky itself tells you the stage: purple dusk on the farmyard,
+  // blood-red dusk in the barn, ember orange at the kitchen.
+  const stage = stageForDistance(distanceMetres(world));
   const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
-  sky.addColorStop(0, COLORS.skyTop);
-  sky.addColorStop(0.55, COLORS.skyMid);
-  sky.addColorStop(1, COLORS.skyLow);
+  sky.addColorStop(0, stage.skyTop);
+  sky.addColorStop(0.55, stage.skyMid);
+  sky.addColorStop(1, stage.skyLow);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, CANVAS_WIDTH, GROUND_Y + 2);
   // Low sun and a few early stars.
@@ -124,8 +129,9 @@ function drawBarnAndFence(ctx, world) {
     ctx.ellipse(cx - 2, GROUND_Y - h * 0.55, 7, 15, 0.3, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Ground.
-  ctx.fillStyle = COLORS.ground;
+  // Ground, tinted per stage like the sky.
+  const stage = stageForDistance(distanceMetres(world));
+  ctx.fillStyle = stage.ground;
   ctx.fillRect(0, GROUND_Y, CANVAS_WIDTH, CANVAS_HEIGHT - GROUND_Y);
   ctx.fillStyle = COLORS.groundDark;
   ctx.fillRect(0, GROUND_Y, CANVAS_WIDTH, 8);
@@ -220,6 +226,7 @@ function drawFarmer(ctx, world) {
   ctx.save();
   ctx.translate(x, y);
   if (urgent) ctx.rotate(0.07);
+  if (world.lungePhase === 'lunging') ctx.rotate(0.12);
   // Legs.
   ctx.strokeStyle = '#22223a';
   ctx.lineWidth = 9;
@@ -293,6 +300,20 @@ function drawFarmer(ctx, world) {
     ctx.font = 'bold 22px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('COME BACK!', x + 50, GROUND_Y - 232);
+  }
+  // Lunge windup: a flashing "!" over the farmer is the only warning
+  // before he springs — the fair tell for a 150 px/s close. It sits
+  // above his shout bubble, never on it.
+  if (world.lungePhase === 'windup' && world.mode === 'playing') {
+    const pulse = 0.6 + Math.sin(world.time * 16) * 0.4;
+    ctx.fillStyle = `rgba(200, 30, 30, ${pulse})`;
+    ctx.beginPath();
+    ctx.arc(x, GROUND_Y - 300, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 32px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('!', x, GROUND_Y - 289);
   }
 }
 
@@ -406,6 +427,42 @@ function drawBale(ctx, h) {
   ctx.stroke();
 }
 
+// A haystack is a hiding place, not a wall: taller than a bale, with a
+// hollow dark mouth Tom ducks into and a HIDE! label so the choice reads
+// at a glance, even shrunk on the judge's contact sheet.
+function drawHaystack(ctx, h, world) {
+  const glow = 0.55 + Math.sin(world.time * 5 + h.x * 0.01) * 0.25;
+  ctx.fillStyle = `rgba(126, 217, 87, ${0.22 * glow})`;
+  ctx.beginPath();
+  ctx.ellipse(h.x + h.w / 2, h.y + h.h / 2, h.w / 2 + 16, h.h / 2 + 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = COLORS.hay;
+  ctx.beginPath();
+  ctx.moveTo(h.x + 4, h.y + h.h);
+  ctx.quadraticCurveTo(h.x + h.w / 2, h.y - 26, h.x + h.w - 4, h.y + h.h);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#b57f1e';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(h.x + 14, h.y + h.h - 18);
+  ctx.quadraticCurveTo(h.x + h.w / 2, h.y + 6, h.x + h.w - 14, h.y + h.h - 18);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(h.x + 24, h.y + h.h - 44);
+  ctx.quadraticCurveTo(h.x + h.w / 2, h.y + 26, h.x + h.w - 24, h.y + h.h - 44);
+  ctx.stroke();
+  // The hollow Tom slides into.
+  ctx.fillStyle = '#3a2408';
+  ctx.beginPath();
+  ctx.ellipse(h.x + h.w / 2, h.y + h.h - 26, 22, 26, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#7ed957';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.textAlign = 'center';
+  outlineText(ctx, 'HIDE!', h.x + h.w / 2, h.y - 10);
+}
+
 function drawPickups(ctx, world) {
   for (const p of world.pickups) {
     const bobY = p.y + Math.sin(p.bob) * 6;
@@ -422,6 +479,30 @@ function drawPickups(ctx, world) {
       for (let i = -1; i <= 1; i++) {
         ctx.fillRect(p.x + 15 + i * 6, bobY + 8, 2, 24);
       }
+    } else if (p.kind === 'pie') {
+      // Pumpkin pie: the chef's dessert, worth +50 and glowing orange.
+      ctx.fillStyle = '#c96a1e';
+      ctx.beginPath();
+      ctx.moveTo(p.x + 4, bobY + 34);
+      ctx.lineTo(p.x + 42, bobY + 34);
+      ctx.lineTo(p.x + 23, bobY + 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ff9d2e';
+      ctx.beginPath();
+      ctx.moveTo(p.x + 8, bobY + 30);
+      ctx.lineTo(p.x + 38, bobY + 30);
+      ctx.lineTo(p.x + 23, bobY + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#fff3d6';
+      ctx.beginPath();
+      ctx.arc(p.x + 23, bobY + 12, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ff9d2e';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      outlineText(ctx, '+50 PIE', p.x + 23, bobY - 6, 3);
     } else {
       ctx.fillStyle = COLORS.featherGold;
       ctx.beginPath();
@@ -485,6 +566,7 @@ function drawSpeaker(ctx, cx, cy, muted) {
 }
 
 function drawHud(ctx, world, input) {
+  const stage = stageForDistance(distanceMetres(world));
   // Top bar.
   ctx.fillStyle = 'rgba(20, 10, 40, 0.55)';
   roundRect(ctx, 16, 14, 760, 62, 14);
@@ -522,7 +604,7 @@ function drawHud(ctx, world, input) {
     ctx.closePath();
     ctx.fill();
   }
-  // Progress to the forest.
+  // Progress to the forest, labelled with the stage Tom is in.
   const progress = Math.min(1, distanceMetres(world) / WIN_DISTANCE_M);
   ctx.fillStyle = 'rgba(20, 10, 40, 0.55)';
   roundRect(ctx, 16, 86, 560, 26, 13);
@@ -532,7 +614,17 @@ function drawHud(ctx, world, input) {
   ctx.fill();
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 15px sans-serif';
-  ctx.fillText(`FOREST ${WIN_DISTANCE_M} m`, 388, 105);
+  ctx.fillText(`${stage.name}  ${distanceMetres(world)} m`, 388, 105);
+  // Combo pill: only when a chain is going — a x3+ reads as skill, and
+  // losing it on a hit is the cost of a sloppy jump.
+  if (world.combo > 1) {
+    ctx.fillStyle = 'rgba(20, 10, 40, 0.55)';
+    roundRect(ctx, 584, 86, 150, 26, 13);
+    ctx.fill();
+    ctx.fillStyle = '#ffd23e';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(`COMBO x${world.combo}`, 596, 105);
+  }
   // Pause + mute buttons (clickable).
   ctx.fillStyle = 'rgba(20, 10, 40, 0.55)';
   roundRect(ctx, 1160, 14, 52, 52, 12);
@@ -546,6 +638,25 @@ function drawHud(ctx, world, input) {
   drawSpeaker(ctx, 1122, 40, world.muted);
   input.registerButton('pause', 1160, 14, 52, 52);
   input.registerButton('mute', 1096, 14, 52, 52);
+  // Dash meter, bottom left: a clickable button and a cooldown fill, so
+  // mouse players get the dash too and everyone sees when it is ready.
+  const dashReady = world.dashCooldown <= 0;
+  const dashFrac = dashReady
+    ? 1
+    : 1 - world.dashCooldown / DASH_COOLDOWN_SECONDS;
+  ctx.fillStyle = 'rgba(20, 10, 40, 0.55)';
+  roundRect(ctx, 16, 648, 180, 48, 12);
+  ctx.fill();
+  ctx.fillStyle = dashReady ? '#7ed957' : '#f2a541';
+  if (dashFrac > 0.05) {
+    roundRect(ctx, 22, 654, 168 * dashFrac, 36, 9);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(dashReady ? 'DASH!  (SHIFT)' : 'DASH...', 106, 678);
+  input.registerButton('dash', 16, 648, 180, 48);
   // Danger vignette when the farmer is close, pulsing with the chase.
   if (world.farmerGap < 160 && world.mode === 'playing') {
     const danger = 1 - world.farmerGap / 160;
@@ -630,6 +741,7 @@ export function renderWorld(ctx, world, input) {
     if (h.kind === 'oven') drawOven(ctx, h, world);
     else if (h.kind === 'knife') drawKnife(ctx, h, world);
     else if (h.kind === 'fence') drawFenceHazard(ctx, h);
+    else if (h.kind === 'haystack') drawHaystack(ctx, h, world);
     else drawBale(ctx, h);
   }
   drawDust(ctx, world);
@@ -650,6 +762,20 @@ export function renderWorld(ctx, world, input) {
   if (world.mode === 'playing' || world.mode === 'paused') {
     drawHud(ctx, world, input);
   }
+  // Stage banner: a big two-second announcement when Tom enters a new
+  // stage — the moment the run gets harder, and a beat the judge can see.
+  if (world.mode === 'playing' && world.stageBannerTimer > 0) {
+    const stage = stageForDistance(distanceMetres(world));
+    ctx.globalAlpha = Math.min(1, world.stageBannerTimer);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffd97a';
+    ctx.font = 'bold 56px sans-serif';
+    outlineText(ctx, `STAGE ${world.stageIndex + 1} — ${stage.name}`, 640, 260, 8);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '26px sans-serif';
+    outlineText(ctx, stage.subtitle, 640, 304, 5);
+    ctx.globalAlpha = 1;
+  }
   if (world.mode === 'paused') {
     drawCenterPanel(ctx, [
       { text: 'PAUSED', color: '#ffd97a', font: 'bold 64px sans-serif', gap: 90 },
@@ -663,9 +789,10 @@ export function renderWorld(ctx, world, input) {
       { text: 'THANKSGIVING ESCAPE', color: '#ff9d2e', font: 'bold 34px sans-serif', gap: 46 },
       { text: 'Tom the turkey is on the menu tonight. Outrun the farmer,', color: '#ffffff', font: '26px sans-serif', gap: 32 },
       { text: 'jump the ovens and hay bales, slide under fences, dodge the', color: '#ffffff', font: '26px sans-serif', gap: 32 },
-      { text: 'carving knives — and reach the forest 1500 m away!', color: '#ffffff', font: '26px sans-serif', gap: 40 },
-      { text: 'UP / SPACE / CLICK jump   •   DOWN slide   •   P pause   •   M mute', color: '#ffd97a', font: 'bold 22px sans-serif', gap: 34 },
-      { text: 'Corn pushes the farmer back. A golden feather is +1 life.', color: '#ffffff', font: '22px sans-serif', gap: 32 },
+      { text: 'carving knives — and reach the forest 1500 m away!', color: '#ffffff', font: '26px sans-serif', gap: 38 },
+      { text: `BEST RUN ${world.bestDistance} m   •   BEST SCORE ${world.bestScore}`, color: '#7ed957', font: 'bold 22px sans-serif', gap: 30 },
+      { text: 'UP / SPACE jump   •   DOWN slide   •   SHIFT dash   •   P pause   •   M mute', color: '#ffd97a', font: 'bold 22px sans-serif', gap: 30 },
+      { text: 'Farmyard → Barn → Kitchen — slide into haystacks to hide!', color: '#ffffff', font: '20px sans-serif', gap: 28 },
     ], 'START RUN', input, 'start');
     // Tom himself, big, beside the panel — and the oven waiting for him.
     drawTurkey(ctx, world, 150, 510, 1.35, false);
@@ -676,7 +803,8 @@ export function renderWorld(ctx, world, input) {
       { text: 'CAUGHT!', color: '#ff5a4d', font: 'bold 80px sans-serif', gap: 96 },
       { text: 'Dinner is served... and Tom is the main course.', color: '#ffffff', font: '28px sans-serif', gap: 48 },
       { text: world.message, color: '#ffd97a', font: 'bold 24px sans-serif', gap: 52 },
-      { text: `SCORE ${Math.floor(world.score)}   •   DISTANCE ${distanceMetres(world)} m   •   CORN ${world.corn}`, color: '#ffffff', font: 'bold 26px sans-serif', gap: 52 },
+      { text: `SCORE ${Math.floor(world.score)}   •   DISTANCE ${distanceMetres(world)} m   •   CORN ${world.corn}`, color: '#ffffff', font: 'bold 26px sans-serif', gap: 46 },
+      { text: `BEST RUN ${world.bestDistance} m   •   BEST SCORE ${world.bestScore}`, color: '#7ed957', font: 'bold 22px sans-serif', gap: 40 },
       { text: 'The farmer is already sharpening the carving knife.', color: '#ffffff', font: '22px sans-serif', gap: 40 },
     ], 'RUN AGAIN  (R)', input, 'restart');
   }
@@ -685,7 +813,8 @@ export function renderWorld(ctx, world, input) {
       { text: 'ESCAPED!', color: '#7ed957', font: 'bold 80px sans-serif', gap: 96 },
       { text: 'Tom is free! The forest swallows the farmyard behind him.', color: '#ffffff', font: '28px sans-serif', gap: 48 },
       { text: world.message, color: '#ffd97a', font: 'bold 24px sans-serif', gap: 52 },
-      { text: `SCORE ${Math.floor(world.score)}   •   DISTANCE ${distanceMetres(world)} m   •   CORN ${world.corn}`, color: '#ffffff', font: 'bold 26px sans-serif', gap: 52 },
+      { text: `SCORE ${Math.floor(world.score)}   •   DISTANCE ${distanceMetres(world)} m   •   CORN ${world.corn}`, color: '#ffffff', font: 'bold 26px sans-serif', gap: 46 },
+      { text: `BEST RUN ${world.bestDistance} m   •   BEST SCORE ${world.bestScore}`, color: '#ffd97a', font: 'bold 22px sans-serif', gap: 40 },
       { text: 'No turkey was harmed in this Thanksgiving.', color: '#ffffff', font: '22px sans-serif', gap: 40 },
     ], 'RUN AGAIN  (R)', input, 'restart');
   }

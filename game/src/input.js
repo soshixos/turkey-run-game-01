@@ -1,6 +1,6 @@
 // Turkey Run — Thanksgiving Escape: input from keyboard and mouse.
-// Keyboard: Up/Space/W jump, Down/S slide, P pause, R restart, M mute,
-// Enter start. Mouse: click jumps while running, and the pause button
+// Keyboard: Up/Space/W jump, Down/S slide, Shift/X dash, P pause,
+// R restart, M mute, Enter start. Mouse: click jumps while running, and the pause button
 // (top right) plus the big buttons on the title and end screens are
 // clickable. The module only records what happened; main.js decides
 // what each press means in the current mode.
@@ -18,6 +18,7 @@ export function createInput(canvas, onAction) {
     if (event.code === 'Space') return 'jump';
     if (event.code === 'ArrowUp' || event.code === 'KeyW') return 'jump';
     if (event.code === 'ArrowDown' || event.code === 'KeyS') return 'slide';
+    if (event.code === 'ShiftLeft' || event.code === 'ShiftRight' || event.code === 'KeyX') return 'dash';
     if (event.code === 'KeyP') return 'pause';
     if (event.code === 'KeyR') return 'restart';
     if (event.code === 'KeyM') return 'mute';
