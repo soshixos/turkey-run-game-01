@@ -26,6 +26,16 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// Small floating labels (HOT!, SLIDE!, score popups) sit over a busy
+// sky, so every one gets a dark outline to stay readable at small size.
+function outlineText(ctx, text, x, y, width) {
+  ctx.lineWidth = width || 5;
+  ctx.strokeStyle = 'rgba(20, 8, 36, 0.85)';
+  ctx.lineJoin = 'round';
+  ctx.strokeText(text, x, y);
+  ctx.fillText(text, x, y);
+}
+
 function drawSky(ctx, world) {
   const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
   sky.addColorStop(0, COLORS.skyTop);
@@ -204,9 +214,12 @@ function drawFarmer(ctx, world) {
   const x = TURKEY_X - gap;
   const y = GROUND_Y;
   const phase = world.runPhase;
-  const legSwing = Math.sin(phase) * 16;
+  // Close behind Tom he leans forward and pumps his legs faster.
+  const urgent = gap < 120;
+  const legSwing = Math.sin(phase * (urgent ? 1.6 : 1)) * 16;
   ctx.save();
   ctx.translate(x, y);
+  if (urgent) ctx.rotate(0.07);
   // Legs.
   ctx.strokeStyle = '#22223a';
   ctx.lineWidth = 9;
@@ -264,15 +277,22 @@ function drawFarmer(ctx, world) {
   ctx.arc(8, -164, 2.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
-  // Shout when he is close.
+  // Shout when he is close. The bubble is wide enough for the whole
+  // shout, with a tail pointing down at the farmer.
   if (gap < 170 && world.mode === 'playing') {
     ctx.fillStyle = '#ffffff';
-    roundRect(ctx, x - 30, GROUND_Y - 260, 150, 44, 12);
+    roundRect(ctx, x - 38, GROUND_Y - 262, 176, 46, 12);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x + 28, GROUND_Y - 218);
+    ctx.lineTo(x + 44, GROUND_Y - 218);
+    ctx.lineTo(x + 36, GROUND_Y - 200);
+    ctx.closePath();
     ctx.fill();
     ctx.fillStyle = '#c81e1e';
-    ctx.font = 'bold 24px sans-serif';
+    ctx.font = 'bold 22px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('COME BACK!', x + 45, GROUND_Y - 230);
+    ctx.fillText('COME BACK!', x + 50, GROUND_Y - 232);
   }
 }
 
@@ -300,28 +320,40 @@ function drawOven(ctx, h, world) {
   ctx.fillStyle = '#ff5a4d';
   ctx.font = 'bold 15px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('HOT!', h.x + h.w / 2, h.y - 10);
+  outlineText(ctx, 'HOT!', h.x + h.w / 2, h.y - 10);
 }
 
-function drawKnife(ctx, h) {
+function drawKnife(ctx, h, world) {
   if (!h.falling && h.warn > 0) {
-    // Telegraph: shadow on the ground + dotted drop line + warning.
+    // Telegraph: pulsing shadow + ring on the ground where it will land,
+    // a dotted drop line, and a warning badge below the HUD bar (the old
+    // "!" sat behind the HUD and was invisible).
+    const pulse = 0.6 + Math.sin(world.time * 10) * 0.4;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
     ctx.beginPath();
-    ctx.ellipse(h.x + h.w / 2, GROUND_Y + 8, 34, 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(h.x + h.w / 2, GROUND_Y + 8, 44, 11, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = `rgba(255, 90, 77, ${pulse})`;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(h.x + h.w / 2, GROUND_Y + 8, 52, 14, 0, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.strokeStyle = '#ffdf3e';
     ctx.lineWidth = 3;
     ctx.setLineDash([8, 8]);
     ctx.beginPath();
-    ctx.moveTo(h.x + h.w / 2, 40);
+    ctx.moveTo(h.x + h.w / 2, 158);
     ctx.lineTo(h.x + h.w / 2, GROUND_Y - 10);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = '#ffdf3e';
-    ctx.font = 'bold 22px sans-serif';
+    ctx.fillStyle = '#c81e1e';
+    ctx.beginPath();
+    ctx.arc(h.x + h.w / 2, 134, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 30px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('!', h.x + h.w / 2, 34);
+    ctx.fillText('!', h.x + h.w / 2, 144);
     return;
   }
   ctx.save();
@@ -356,7 +388,7 @@ function drawFenceHazard(ctx, h) {
   ctx.fillStyle = '#ffd23e';
   ctx.font = 'bold 15px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('SLIDE!', h.x + h.w / 2, h.y - 10);
+  outlineText(ctx, 'SLIDE!', h.x + h.w / 2, h.y - 10);
 }
 
 function drawBale(ctx, h) {
@@ -401,10 +433,10 @@ function drawPickups(ctx, world) {
       ctx.moveTo(p.x + 22, bobY + 2);
       ctx.lineTo(p.x + 22, bobY + 38);
       ctx.stroke();
-      ctx.fillStyle = '#7a4a00';
+      ctx.fillStyle = '#ffcf4d';
       ctx.font = 'bold 13px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('+1 LIFE', p.x + 22, bobY - 6);
+      outlineText(ctx, '+1 LIFE', p.x + 22, bobY - 6, 3);
     }
   }
 }
@@ -420,8 +452,39 @@ function drawDust(ctx, world) {
   ctx.globalAlpha = 1;
 }
 
+// Speaker icon for the mute button: sound waves when on, an X when muted.
+function drawSpeaker(ctx, cx, cy, muted) {
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(cx - 12, cy - 2);
+  ctx.lineTo(cx - 4, cy - 2);
+  ctx.lineTo(cx + 4, cy - 12);
+  ctx.lineTo(cx + 4, cy + 12);
+  ctx.lineTo(cx - 4, cy + 2);
+  ctx.lineTo(cx - 12, cy + 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+  if (muted) {
+    ctx.beginPath();
+    ctx.moveTo(cx + 8, cy - 7);
+    ctx.lineTo(cx + 17, cy + 7);
+    ctx.moveTo(cx + 17, cy - 7);
+    ctx.lineTo(cx + 8, cy + 7);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.arc(cx + 6, cy, 8, -0.9, 0.9);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx + 6, cy, 13, -0.9, 0.9);
+    ctx.stroke();
+  }
+}
+
 function drawHud(ctx, world, input) {
-  input.clearButtons();
   // Top bar.
   ctx.fillStyle = 'rgba(20, 10, 40, 0.55)';
   roundRect(ctx, 16, 14, 760, 62, 14);
@@ -432,6 +495,10 @@ function drawHud(ctx, world, input) {
   ctx.fillText(`SCORE ${Math.floor(world.score)}`, 36, 54);
   ctx.fillText(`DIST ${distanceMetres(world)} m`, 300, 54);
   ctx.fillText(`SPEED ${speedKmh(world)} km/h`, 520, 54);
+  // Corn count + hearts sit on their own pill so they read over the sky.
+  ctx.fillStyle = 'rgba(20, 10, 40, 0.55)';
+  roundRect(ctx, 776, 14, 306, 62, 14);
+  ctx.fill();
   // Corn count.
   ctx.fillStyle = COLORS.corn;
   ctx.beginPath();
@@ -458,7 +525,7 @@ function drawHud(ctx, world, input) {
   // Progress to the forest.
   const progress = Math.min(1, distanceMetres(world) / WIN_DISTANCE_M);
   ctx.fillStyle = 'rgba(20, 10, 40, 0.55)';
-  roundRect(ctx, 16, 86, 360, 26, 13);
+  roundRect(ctx, 16, 86, 560, 26, 13);
   ctx.fill();
   ctx.fillStyle = '#7ed957';
   roundRect(ctx, 20, 90, 352 * progress, 18, 9);
@@ -476,23 +543,27 @@ function drawHud(ctx, world, input) {
   ctx.font = 'bold 24px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('II', 1186, 48);
-  ctx.fillText(world.muted ? 'X' : 'S', 1122, 48);
+  drawSpeaker(ctx, 1122, 40, world.muted);
   input.registerButton('pause', 1160, 14, 52, 52);
   input.registerButton('mute', 1096, 14, 52, 52);
-  // Danger vignette when the farmer is close.
+  // Danger vignette when the farmer is close, pulsing with the chase.
   if (world.farmerGap < 160 && world.mode === 'playing') {
     const danger = 1 - world.farmerGap / 160;
+    const pulse = 0.85 + 0.15 * Math.sin(world.time * 8);
     const grad = ctx.createRadialGradient(
       640, 360, 260, 640, 360, 720,
     );
     grad.addColorStop(0, 'rgba(229, 35, 35, 0)');
-    grad.addColorStop(1, `rgba(229, 35, 35, ${0.45 * danger})`);
+    grad.addColorStop(1, `rgba(229, 35, 35, ${0.45 * danger * pulse})`);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    ctx.fillStyle = 'rgba(20, 8, 36, 0.72)';
+    roundRect(ctx, 400, 118, 480, 46, 12);
+    ctx.fill();
     ctx.fillStyle = '#ff5a4d';
-    ctx.font = 'bold 30px sans-serif';
+    ctx.font = 'bold 24px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('HE IS RIGHT BEHIND YOU!', 640, 150);
+    ctx.fillText('HE IS RIGHT BEHIND YOU!', 640, 149);
   }
   // Score popups.
   ctx.textAlign = 'center';
@@ -500,7 +571,7 @@ function drawHud(ctx, world, input) {
     ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
     ctx.fillStyle = p.color;
     ctx.font = 'bold 26px sans-serif';
-    ctx.fillText(p.text, p.x, p.y);
+    outlineText(ctx, p.text, p.x, p.y);
   }
   ctx.globalAlpha = 1;
   // Hit flash.
@@ -538,13 +609,26 @@ function drawCenterPanel(ctx, lines, buttonLabel, input, buttonName) {
 }
 
 export function renderWorld(ctx, world, input) {
+  // Buttons are re-registered every frame, so clear them first in every
+  // mode — the old code only cleared inside drawHud, and the title and
+  // end screens re-registered their button once per frame forever.
+  input.clearButtons();
   ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.save();
+  // A short shake on a hit sells the impact.
+  if (world.flashTimer > 0) {
+    const shake = world.flashTimer * 14;
+    ctx.translate(
+      Math.sin(world.time * 91) * shake,
+      Math.sin(world.time * 113) * shake * 0.6,
+    );
+  }
   drawSky(ctx, world);
   drawBarnAndFence(ctx, world);
   drawPickups(ctx, world);
   for (const h of world.hazards) {
     if (h.kind === 'oven') drawOven(ctx, h, world);
-    else if (h.kind === 'knife') drawKnife(ctx, h);
+    else if (h.kind === 'knife') drawKnife(ctx, h, world);
     else if (h.kind === 'fence') drawFenceHazard(ctx, h);
     else drawBale(ctx, h);
   }
@@ -585,7 +669,7 @@ export function renderWorld(ctx, world, input) {
     ], 'START RUN', input, 'start');
     // Tom himself, big, beside the panel — and the oven waiting for him.
     drawTurkey(ctx, world, 150, 510, 1.35, false);
-    drawOven(ctx, { x: 1140, y: GROUND_Y - 86, w: 96, h: 86 }, world);
+    drawOven(ctx, { x: 1140, y: GROUND_Y - 86, w: 88, h: 86 }, world);
   }
   if (world.mode === 'caught') {
     drawCenterPanel(ctx, [
@@ -605,4 +689,5 @@ export function renderWorld(ctx, world, input) {
       { text: 'No turkey was harmed in this Thanksgiving.', color: '#ffffff', font: '22px sans-serif', gap: 40 },
     ], 'RUN AGAIN  (R)', input, 'restart');
   }
+  ctx.restore();
 }

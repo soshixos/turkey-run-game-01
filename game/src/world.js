@@ -7,12 +7,14 @@ import {
   BASE_SPEED,
   CANVAS_WIDTH,
   CORN_POINTS,
+  EARLY_GAP_BONUS,
   FARMER_CATCH_GAP,
   FARMER_CORN_PUSH,
   FARMER_DRIFT_PER_SECOND,
   FARMER_FEATHER_PUSH,
   FARMER_HIT_CLOSE,
   FARMER_START_GAP,
+  FIRST_SPAWN_X,
   FEATHER_POINTS,
   GRAVITY,
   GROUND_Y,
@@ -58,7 +60,7 @@ export function createWorld(seed) {
     popups: [],
     hazards: [],
     pickups: [],
-    nextSpawnX: 900,
+    nextSpawnX: FIRST_SPAWN_X,
     muted: false,
     message: '',
     events: [],
@@ -88,11 +90,12 @@ function boxesOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
-export function spawnHazard(world, x) {
-  const kind = pickFrom(world.rng, ['oven', 'oven', 'knife', 'fence', 'bale', 'bale']);
+export function spawnHazard(world, x, forceKind) {
+  const kind =
+    forceKind || pickFrom(world.rng, ['oven', 'oven', 'knife', 'fence', 'bale', 'bale']);
   const base = { kind, x, passed: false, hit: false };
-  if (kind === 'oven') return { ...base, y: GROUND_Y - 86, w: 96, h: 86 };
-  if (kind === 'bale') return { ...base, y: GROUND_Y - 78, w: 84, h: 78 };
+  if (kind === 'oven') return { ...base, y: GROUND_Y - 86, w: 88, h: 86 };
+  if (kind === 'bale') return { ...base, y: GROUND_Y - 78, w: 72, h: 78 };
   if (kind === 'fence') return { ...base, y: GROUND_Y - 118, w: 46, h: 118 };
   // Knife: falls from the sky after a short warning; y starts above view.
   return {
@@ -119,7 +122,12 @@ function maybeSpawn(world) {
   if (world.nextSpawnX > far) return;
   const roll = world.rng();
   if (roll < 0.62) {
-    world.hazards.push(spawnHazard(world, world.nextSpawnX));
+    // The first hazard of a run is always a hay bale: the easiest jump,
+    // so a new player learns the timing before anything nastier shows up.
+    const first = distanceMetres(world) < 80;
+    world.hazards.push(
+      spawnHazard(world, world.nextSpawnX, first ? 'bale' : undefined),
+    );
     if (chance(world.rng, 0.5)) {
       world.pickups.push(spawnPickup(world, world.nextSpawnX + 170, 'corn'));
     }
@@ -137,9 +145,11 @@ function maybeSpawn(world) {
     world.pickups.push(spawnPickup(world, world.nextSpawnX, 'feather'));
   }
   const density = Math.min(1, distanceMetres(world) / WIN_DISTANCE_M);
+  // Early on the gaps are roomier (about 1.5 s between hazards at start
+  // speed); they tighten to the base values as the run gets faster.
   const gap = range(
     world.rng,
-    HAZARD_MIN_GAP,
+    HAZARD_MIN_GAP + (1 - density) * EARLY_GAP_BONUS,
     HAZARD_MAX_GAP - density * 150,
   );
   world.nextSpawnX += gap;

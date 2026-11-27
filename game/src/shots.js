@@ -12,6 +12,10 @@ export function applyShot(world, shot, seed) {
     world.time = 2;
     return;
   }
+  // Freeze live spawning while a shot is staged: the capture waits a few
+  // hundred ms for frames to render, and random spawns during that wait
+  // would drift hazards across the frame and wreck the composition.
+  world.nextSpawnX = 99999;
   if (shot === 'play') {
     world.mode = 'playing';
     world.time = 6;
@@ -22,18 +26,9 @@ export function applyShot(world, shot, seed) {
     world.speed = 430;
     world.farmerGap = 150;
     world.runPhase = 2.4;
-    const oven = spawnHazard(world, 780);
-    oven.kind = 'oven';
-    oven.y = GROUND_Y - 86;
-    oven.w = 96;
-    oven.h = 86;
-    world.hazards.push(oven);
-    const bale = spawnHazard(world, 1080);
-    bale.kind = 'bale';
-    bale.y = GROUND_Y - 78;
-    bale.w = 84;
-    bale.h = 78;
-    world.hazards.push(bale);
+    // Oven sits clear of the barn (which spans ~440–680 at this scroll).
+    world.hazards.push(spawnHazard(world, 1000, 'oven'));
+    world.hazards.push(spawnHazard(world, 1150, 'bale'));
     world.pickups.push(spawnPickup(world, 760, 'corn'));
     world.pickups.push(spawnPickup(world, 822, 'corn'));
     world.pickups.push(spawnPickup(world, 980, 'feather'));
@@ -54,25 +49,12 @@ export function applyShot(world, shot, seed) {
     world.turkeyY = GROUND_Y - TURKEY_H - 120;
     world.onGround = false;
     world.turkeyVy = -300;
-    const knife = spawnHazard(world, 640);
-    knife.kind = 'knife';
-    knife.warn = 0.9;
-    knife.falling = false;
-    knife.y = -90;
-    world.hazards.push(knife);
-    const oven = spawnHazard(world, 1020);
-    oven.kind = 'oven';
-    oven.y = GROUND_Y - 86;
-    oven.w = 96;
-    oven.h = 86;
-    world.hazards.push(oven);
-    const fence = spawnHazard(world, 780);
-    fence.kind = 'fence';
-    fence.y = GROUND_Y - 118;
-    fence.w = 46;
-    fence.h = 118;
-    world.hazards.push(fence);
-    world.pickups.push(spawnPickup(world, 880, 'corn'));
+    // Knife warns just right of Tom, fence mid-frame, oven clear of both.
+    world.hazards.push(spawnHazard(world, 760, 'knife'));
+    world.hazards.push(spawnHazard(world, 920, 'fence'));
+    world.hazards.push(spawnHazard(world, 1140, 'oven'));
+    world.pickups.push(spawnPickup(world, 1080, 'corn'));
+    world.pickups.push(spawnPickup(world, 1200, 'feather'));
     return;
   }
   if (shot === 'end') {

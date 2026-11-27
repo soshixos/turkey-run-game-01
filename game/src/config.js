@@ -9,7 +9,7 @@ export const TURKEY_X = 300;
 export const TURKEY_W = 92;
 export const TURKEY_H = 84;
 export const GRAVITY = 2600;
-export const JUMP_SPEED = 980;
+export const JUMP_SPEED = 1150;
 export const SLIDE_SECONDS = 0.55;
 export const BASE_SPEED = 340;
 export const MAX_SPEED = 640;
@@ -29,8 +29,10 @@ export const FARMER_FEATHER_PUSH = 70;
 export const HIT_STUN_SECONDS = 0.9;
 export const HAZARD_MIN_GAP = 340;
 export const HAZARD_MAX_GAP = 620;
+export const EARLY_GAP_BONUS = 180;
+export const FIRST_SPAWN_X = 1150;
 export const KNIFE_FALL_SPEED = 900;
-export const KNIFE_WARN_SECONDS = 0.7;
+export const KNIFE_WARN_SECONDS = 0.9;
 export const COLORS = {
   skyTop: '#2b1a4e',
   skyMid: '#c65a3c',
