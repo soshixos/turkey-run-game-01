@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Turkey Run — Thanksgiving Escape</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #1c0f33; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  #wrap { width: min(1280px, 100vw); }
+  canvas { display: block; width: 100%; height: auto; background: #2b1a4e; }
+  #help { color: #e8d9a0; font: 14px sans-serif; text-align: center; padding: 8px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="1280" height="720"></canvas>
+  <div id="help">UP / SPACE / CLICK jump &nbsp;•&nbsp; DOWN slide &nbsp;•&nbsp; P pause &nbsp;•&nbsp; R restart &nbsp;•&nbsp; M mute — reach the forest 1500 m away!</div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
